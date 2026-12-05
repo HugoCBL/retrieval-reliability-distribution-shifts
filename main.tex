@@ -130,7 +130,7 @@ Every experimental unit is an \emph{episode}: a series with a known or detected 
 Horizons and windows are $H=M=24$, $L=48$ for synthetic data and Traffic, and $H=M=20$, $L=60$ for Exchange Rate. The training span after the change is $W=240$ (synthetic), 336 (Traffic) and 300 (Exchange) points. Each episode has eight origins, the first at $t_0+M$, so that the reference forecast at $t-M\ge t_0$ is always out of sample. Origins are spaced by $H$, except in the deceptive scenarios, where they are spaced by the block length (96) and aligned to the end of the first $M$ steps of each continuation. Errors are reported as MAE and RMSE normalized by the standard deviation of the series up to $t_0$ (NMAE, NRMSE), and as sMAPE (\%). Episode-level scores average the eight origins.
 
 \subsection{Statistical analysis}
-Relative changes are means of per-episode relative differences. Strategies are compared pairwise with two-sided Wilcoxon signed-rank tests \cite{wilcoxon1945} over episodes \cite{demsar2006}, with Holm adjustment \cite{holm1979} applied within each comparison across the six scenarios. Confidence intervals in Fig.~\ref{fig:bars} are 95\% bootstrap intervals over episodes. Hyperparameters ($k{=}10$, $\alpha{=}0.5$, $\gamma{=}1$) were fixed in advance and not tuned on the results. The full pipeline is available as a single notebook with fixed seeds at \url{https://github.com/HugoCBL/retrieval-reliability-distribution-shifts.git}; on a CPU runtime it took 69~s for Chronos, 119~s for DLinear and 361~s for LightGBM. Data come from the public Time-Series-Library files.
+Relative changes are means of per-episode relative differences. Strategies are compared pairwise with two-sided Wilcoxon signed-rank tests \cite{wilcoxon1945} over episodes \cite{demsar2006}, with Holm adjustment \cite{holm1979} applied within each comparison across the six scenarios. Confidence intervals in Fig.~\ref{fig:bars} are 95\% bootstrap intervals over episodes. Hyperparameters ($k{=}10$, $\alpha{=}0.5$, $\gamma{=}1$) were fixed in advance and not tuned on the results. The full pipeline is available as a single notebook with fixed seeds at \url{https://github.com/HugoCBL/retrieval-reliability-distribution-shifts}; on a CPU runtime it took 69~s for Chronos, 119~s for DLinear and 361~s for LightGBM. Data come from the public Time-Series-Library files.
 
 \begin{figure*}[t]
 \centering
@@ -171,11 +171,6 @@ Individual filtering lowered the error of conventional retrieval in all six sett
 
 \emph{Traffic.} The filter improves on truncation by 15.8\% ($p<.001$, better in 96\% of episodes) and on conventional retrieval by 7.3\%, and is slightly, not significantly, worse than aggregate calibration ($+5.8\%$, $p=.068$). The benefit is concentrated in the trained forecasters ($-25.1\%$ for DLinear, $-14.8\%$ for LightGBM), whose truncated training span is short. For Chronos, whose truncated forecast is already strong, every retrieval variant is worse than truncation ($+33.1\%$ conventional, $+4.6\%$ calibrated, $+6.5\%$ filtered).
 
-\emph{Exchange Rate.} Filtering does not help: it is $7.4\%$ worse than truncation (not significant, $p=.218$) and $18.4\%$ worse than full history, which has the lowest mean NMAE overall (0.143) and for DLinear and LightGBM, whereas for Chronos truncation is marginally better (0.139 vs.\ 0.141) (Table~\ref{tab:nmae}). For DLinear, full history achieves lower mean NMAE than truncation (0.138 vs.\ 0.159) while the mean per-episode relative change in Fig.~\ref{fig:bars} is $+18.5\%$, reflecting heterogeneity across episodes. Filtering still reduces the damage of conventional retrieval by 11.8\%. The validation error ranks useful candidates only weakly here (AUC 0.63), and only 21\% of the candidates are useful at all, so approved sets remain contaminated (precision 0.28).
-
-\subsection{Behavior after the change}
-Fig.~\ref{fig:time} shows the error by origin index. The ordering of the strategies is largely stable across origins in the synthetic scenarios, whereas curves cross more frequently on Traffic and Exchange Rate (with full history remaining lowest on Exchange Rate). The main time effects are the shrinking penalty of conventional retrieval after permanent breaks and, for Traffic, a common error peak at the seventh origin that affects all strategies, with retrieval-based ones below truncation at the earlier origins.
-
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.82\textwidth]{fig_error_over_time}
@@ -183,9 +178,14 @@ Fig.~\ref{fig:time} shows the error by origin index. The ordering of the strateg
 \label{fig:time}
 \end{figure*}
 
+\emph{Exchange Rate.} Filtering does not help: it is $7.4\%$ worse than truncation (not significant, $p=.218$) and $18.4\%$ worse than full history, which has the lowest mean NMAE overall (0.143) and for DLinear and LightGBM, whereas for Chronos truncation is marginally better (0.139 vs.\ 0.141) (Table~\ref{tab:nmae}). For DLinear, full history achieves lower mean NMAE than truncation (0.138 vs.\ 0.159) while the mean per-episode relative change in Fig.~\ref{fig:bars} is $+18.5\%$, reflecting heterogeneity across episodes. Filtering still reduces the damage of conventional retrieval by 11.8\%. The validation error ranks useful candidates only weakly here (AUC 0.63), and only 21\% of the candidates are useful at all, so approved sets remain contaminated (precision 0.28).
+
+\subsection{Behavior after the change}
+Fig.~\ref{fig:time} shows the error by origin index. The ordering of the strategies is largely stable across origins in the synthetic scenarios, whereas curves cross more frequently on Traffic and Exchange Rate (with full history remaining lowest on Exchange Rate). The main time effects are the shrinking penalty of conventional retrieval after permanent breaks and, for Traffic, a common error peak at the seventh origin that affects all strategies, with retrieval-based ones below truncation at the earlier origins.
+
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.72\textwidth]{fig_sensitivity}
+\includegraphics[width=0.66\textwidth]{fig_sensitivity}
 \caption{Sensitivity of individual filtering: relative change in NMAE with respect to truncation (\%, mean over forecasters) as a function of the approval tolerance $\gamma$ and the mixing weight $\alpha$ ($k=10$). Red indicates improvement over truncation (negative values) and blue indicates degradation (positive values); each panel uses its own symmetric color scale.}
 \label{fig:sens}
 \end{figure*}
