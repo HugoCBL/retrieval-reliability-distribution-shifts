@@ -46,7 +46,7 @@ We evaluate a **leakage-free individual validation rule**:
 
 ```text
 ├── retrieval-reliability-distribution-shifts.pdf   # Compiled IEEE conference paper (7 pages)
-├── projeto_final.ipynb                             # Full reproducible experimental pipeline
+├── Projeto_Final.ipynb                             # Full reproducible experimental pipeline
 ├── main.tex                                        # IEEEtran LaTeX source
 ├── tab_nmae.tex                                    # Table I: NMAE across scenarios and models
 ├── tab_tests.tex                                   # Table II: Paired Wilcoxon + Holm tests
@@ -57,13 +57,13 @@ We evaluate a **leakage-free individual validation rule**:
 └── fig_sensitivity.png                             # Hyperparameter sensitivity heatmaps (alpha, gamma)
 ```
 
-> **Note:** The experimental notebook (`projeto_final.ipynb`) contains code, plots, and tables in English with section explanations written in Portuguese.
+> **Note:** The experimental notebook (`Projeto_Final.ipynb`) contains code, plots, and tables in English with section explanations written in Portuguese.
 
 ---
 
 ## Reproducing the Experiments
 
-1. Open `projeto_final.ipynb` in Google Colab or a local Jupyter environment with Python 3.10+.
+1. Open `Projeto_Final.ipynb` in Google Colab or a local Jupyter environment with Python 3.10+.
 2. Install the required packages (`chronos-forecasting`, `lightgbm`, `torch`, `scipy`, `pandas`, `numpy`, `matplotlib`, `tqdm`).
 3. Run all cells (`Runtime > Run all`). The notebook automatically downloads the `Traffic` and `Exchange Rate` datasets from the Time-Series-Library repository, executes all 128 episodes with fixed seed `42`, runs statistical tests, and exports tables and figures to `resultados/`.
    - Set `QUICK = True` in Section 1 for a fast smoke test (~2–3 minutes); keep `QUICK = False` for the full paper benchmark (~9 minutes on CPU).
