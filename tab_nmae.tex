@@ -1,0 +1,42 @@
+\begin{table*}[t]
+\centering
+\caption{Normalized MAE (lower is better) by scenario, forecaster and strategy, averaged over episodes. Bold: best of the five main strategies in each row; ``Recent'' is an extra baseline and is excluded from the ranking. ``Mean'' averages the three forecasters.}
+\label{tab:nmae}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+Scenario & Forecaster & Full & Trunc. & Conv. retr. & Agg. calib. & Ind. filter & Recent \\
+\midrule
+\multirow{4}{*}{Perm.\ break} & Chronos & 0.206 & 0.171 & 0.186 & 0.170 & \textbf{0.130} & 0.173 \\
+ & DLinear & 0.142 & \textbf{0.102} & 0.159 & 0.107 & 0.105 & 0.145 \\
+ & LightGBM & 0.171 & 0.121 & 0.167 & 0.118 & \textbf{0.113} & 0.152 \\
+ & \textit{Mean} & 0.173 & 0.132 & 0.170 & 0.132 & \textbf{0.116} & 0.157 \\
+\midrule
+\multirow{4}{*}{Recurrent} & Chronos & 0.477 & 0.658 & 0.506 & \textbf{0.444} & 0.469 & 0.441 \\
+ & DLinear & \textbf{0.360} & 1.341 & 0.824 & 0.470 & 0.817 & 0.759 \\
+ & LightGBM & \textbf{0.344} & 0.885 & 0.619 & 0.463 & 0.591 & 0.542 \\
+ & \textit{Mean} & \textbf{0.394} & 0.961 & 0.649 & 0.459 & 0.625 & 0.581 \\
+\midrule
+\multirow{4}{*}{Deceptive} & Chronos & 0.176 & 0.173 & 0.349 & 0.178 & \textbf{0.168} & 0.221 \\
+ & DLinear & 0.848 & 0.655 & 0.526 & 0.553 & \textbf{0.381} & 0.434 \\
+ & LightGBM & 0.385 & 0.241 & 0.384 & 0.306 & \textbf{0.192} & 0.251 \\
+ & \textit{Mean} & 0.470 & 0.356 & 0.420 & 0.346 & \textbf{0.247} & 0.302 \\
+\midrule
+\multirow{4}{*}{Deceptive (late)} & Chronos & 0.191 & \textbf{0.172} & 0.376 & 0.363 & 0.258 & 0.370 \\
+ & DLinear & 0.797 & 0.577 & \textbf{0.515} & 0.659 & 0.517 & 0.512 \\
+ & LightGBM & 0.816 & \textbf{0.258} & 0.412 & 0.566 & 0.410 & 0.407 \\
+ & \textit{Mean} & 0.601 & \textbf{0.335} & 0.434 & 0.529 & 0.395 & 0.430 \\
+\midrule
+\multirow{4}{*}{Traffic} & Chronos & 0.244 & \textbf{0.243} & 0.286 & 0.248 & 0.251 & 0.266 \\
+ & DLinear & 0.443 & 0.547 & 0.409 & \textbf{0.354} & 0.400 & 0.394 \\
+ & LightGBM & 0.384 & 0.404 & 0.361 & \textbf{0.333} & 0.340 & 0.340 \\
+ & \textit{Mean} & 0.357 & 0.398 & 0.352 & \textbf{0.312} & 0.330 & 0.333 \\
+\midrule
+\multirow{4}{*}{Exchange} & Chronos & 0.141 & \textbf{0.139} & 0.182 & 0.187 & 0.156 & 0.141 \\
+ & DLinear & \textbf{0.138} & 0.159 & 0.184 & 0.199 & 0.169 & 0.143 \\
+ & LightGBM & \textbf{0.149} & 0.225 & 0.215 & 0.225 & 0.204 & 0.172 \\
+ & \textit{Mean} & \textbf{0.143} & 0.174 & 0.193 & 0.204 & 0.176 & 0.152 \\
+\bottomrule
+\end{tabular}
+\end{table*}

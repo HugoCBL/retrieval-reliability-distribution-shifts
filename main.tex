@@ -1,0 +1,232 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\begin{document}
+
+\title{When Should Historical Patterns Be Reused? Evaluating Retrieval Reliability After Distribution Shifts}
+
+\author{\IEEEauthorblockN{Guilherme Laurentino Santos, Heitor Nascimento Briano, and Hugo Coelho de Barros Lima}
+\IEEEauthorblockA{\textit{Centro de Informática (CIn), Universidade Federal de Pernambuco (UFPE)}\\
+Recife, Pernambuco, Brazil\\
+\{gls8, hnb, hcbl\}@cin.ufpe.br}}
+
+\maketitle
+
+\begin{abstract}
+Retrieval-augmented forecasters reuse the continuations of historical segments that resemble the recent behavior of a series. After a distribution shift, however, two segments may look alike and still evolve differently, so similarity alone does not guarantee that a retrieved continuation is appropriate. This paper evaluates when reusing historical patterns helps or hurts, and whether validating each retrieved continuation individually, against a recently observed interval, makes retrieval more reliable. The evaluated rule discards every candidate whose continuation is worse than a truncated-history reference forecast on that interval, and falls back to the truncated forecast when no candidate survives. We compare five strategies on three forecasters (Chronos-Bolt zero-shot, DLinear and LightGBM) over 128 rolling-origin episodes: controlled synthetic series for permanent breaks, recurrent regimes and deceptive similarity, plus the Traffic and Exchange Rate datasets. Similarity-only retrieval was never uniformly safe: for a single forecaster and scenario it raised the normalized MAE of the truncated-history baseline by up to 120\%. Individual filtering lowered the error of conventional retrieval in all six settings (by 3.9\% to 35.5\%, Holm-adjusted $p<0.05$) and beat truncation under deceptive similarity ($-27.8\%$) and on Traffic ($-15.8\%$). It was, however, beaten by full history and by aggregate calibration when regimes recur, and gave no gain on Exchange Rate. A control in which divergence appears only after the validation interval confirms the limit of the rule.
+\end{abstract}
+
+\begin{IEEEkeywords}
+time series forecasting, distribution shift, retrieval-augmented forecasting, foundation models, Chronos
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Time series forecasting supports decisions in energy, transportation, finance and operations. Current forecasters range from linear and tree-based models trained on each series \cite{zeng2023dlinear,ke2017lightgbm} to pretrained foundation models that forecast zero-shot \cite{ansari2024chronos,das2024timesfm,woo2024moirai}. All of them implicitly assume that the recent past is informative about the near future. Real series violate this assumption when their behavior changes abruptly or permanently, a phenomenon known as distribution shift or concept drift \cite{gama2014drift,kim2022revin}.
+
+After a shift, using all the available history can hurt, because earlier observations may no longer describe the current behavior. One alternative is to retrieve earlier periods that resemble the recent behavior and use their continuations as auxiliary information. The idea is close to the classical method of analogues \cite{lorenz1969analogues} and is now studied as retrieval-augmented forecasting \cite{han2025raft,tire2024raf,ning2025tsrag,zhou2026saraf}. Retrieval has a built-in weakness: two periods can start alike and evolve differently, so retrieving a segment by the similarity of its past does not guarantee that its continuation suits the future. SARAF \cite{zhou2026saraf} argues exactly this and shows that the reliability of similarity-based retrieval falls as stationarity decreases.
+
+This paper studies whether the weakness can be mitigated by evaluating the continuation of each retrieved segment individually, before using it, against an interval of the series that has already been observed. We state the research question as follows: \emph{in series subject to distribution shifts, under which conditions does reusing historical patterns improve or degrade forecasts, and to what extent does validating their continuations identify inadequate retrievals?} Our hypothesis is that similarity-only retrieval can introduce harmful forecasts when the continuations diverge from the recent evolution of the series, and that individual validation can reject inadequate candidates while preserving the benefits of retrieval when recurrent patterns exist.
+
+We do not claim that retrieval or the detection of poor retrievals is new. The contribution is an experimental one:
+\begin{itemize}
+\item a leakage-free protocol in which the interval used to validate each candidate is held out of the retrieval query (Section~III);
+\item a controlled comparison of five strategies across three forecasting paradigms and three kinds of shift, using a synthetic suite with explicit compatibility labels and two real datasets (Section~IV);
+\item an empirical map of where reuse helps, where it hurts, and where individual validation does and does not repair it, including a negative control (Section~V).
+\end{itemize}
+
+\section{Related Work}
+
+\textbf{Forecasting models.} Beyond classical statistical methods, learning-based forecasters are trained per dataset or per series. DLinear showed that a decomposition followed by two linear layers can compete with far larger Transformers \cite{zeng2023dlinear}. Gradient boosted trees on lagged features remain a strong tabular baseline, and LightGBM \cite{ke2017lightgbm} is a fast, widely used implementation.
+
+\textbf{Foundation models.} Chronos tokenizes values and trains language-model architectures on large corpora to forecast zero-shot \cite{ansari2024chronos}. Chronos-Bolt is a faster variant built on a T5 encoder-decoder that produces multi-step quantile forecasts directly \cite{chronosbolt}, and Chronos-2 extends the family to multivariate and covariate-informed tasks \cite{ansari2025chronos2}. TimesFM \cite{das2024timesfm} and Moirai \cite{woo2024moirai} follow the same zero-shot paradigm.
+
+\textbf{Retrieval of historical patterns.} RAFT retrieves historical segments whose past is similar to the input and exploits their observed futures \cite{han2025raft}. RAF applies retrieval to foundation models such as Chronos \cite{tire2024raf}, and TS-RAG feeds the retrieved horizons to a learnable mixing module on top of a foundation model \cite{ning2025tsrag}. SARAF combines time-aligned similarity retrieval, stationarity-controlled diversity selection and adaptive Gaussian aggregation of the retrieved futures \cite{zhou2026saraf}. These methods judge the retrieved set as a whole, through learned or distance-based weights, and are designed for the final forecasting objective.
+
+\textbf{Non-stationarity and context management.} Normalization schemes such as RevIN \cite{kim2022revin} and Non-stationary Transformers \cite{liu2022nonstationary} reduce the effect of shifts on the model input, while the concept-drift literature studies windowing and forgetting to keep only recent data \cite{gama2014drift}. Truncating the history at the change point, used here as a baseline, is the simplest such strategy.
+
+\textbf{Positioning.} We start from conventional retrieval and add one step: each retrieved candidate is scored individually on a recently observed interval and discarded if it does not beat a reference forecast. This differs from collective weighting and is easy to audit. We evaluate this specific rule, together with a simple aggregate-calibration baseline of our own, rather than proposing a new forecasting architecture.
+
+\section{Proposed Method}
+
+\subsection{Setting and notation}
+Let $y_1,\dots,y_T$ be a univariate series, $t$ a forecast origin, and $H$ the horizon. Only $y_{1:t}$ is available at $t$. We fix a validation length $M=H$ and call $V_t=y_{t-M+1:t}$ the \emph{validation interval}, the most recent stretch already observed. Fig.~\ref{fig:method} summarizes the layout.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\scriptsize,
+ box/.style={draw,minimum height=0.45cm,inner sep=1pt,align=center},
+ arr/.style={<->,>=Stealth,thick}]
+\node[box,minimum width=0.9cm,fill=gray!8] (h0) at (0.45,1.9) {older};
+\node[box,minimum width=2.6cm,fill=blue!12,right=0pt of h0] (q) {anchor $Q_t$ ($L$)};
+\node[box,minimum width=1.7cm,fill=orange!25,right=0pt of q] (v) {$V_t$ ($M$)};
+\node[box,minimum width=1.7cm,dashed,right=0pt of v] (f) {forecast ($H$)};
+\node[box,minimum width=0.9cm,fill=gray!8] (h1) at (0.45,0) {earlier};
+\node[box,minimum width=2.6cm,fill=blue!12,right=0pt of h1] (s) {anchor $s_j$ ($L$)};
+\node[box,minimum width=1.7cm,fill=orange!25,right=0pt of s] (cv) {$c^{v}_j$ ($M$)};
+\node[box,minimum width=1.7cm,fill=green!18,right=0pt of cv] (cf) {$c^{f}_j$ ($H$)};
+\draw[arr] (q.south) -- node[right,xshift=1pt]{similar} (s.north);
+\draw[arr] (v.south) -- node[right,xshift=1pt,align=left]{validate:\\$e_j\le\gamma e_{\mathrm{ref}}$} (cv.north);
+\draw[->,>=Stealth,thick] (cf.north) -- node[right,xshift=1pt]{use} (f.south);
+\draw[dashed] ([xshift=0pt]v.north east) -- ++(0,0.35) node[above]{origin $t$};
+\draw[dashed] ([xshift=0pt]q.north east) -- ++(0,0.35) node[above]{$t{-}M$};
+\end{tikzpicture}
+\caption{Layout of a forecast origin $t$. The retrieval query (anchor $Q_t$) ends $M$ steps before $t$. The interval $V_t$ is held out of the query and used to validate the first $M$ steps ($c^{v}_j$) of each candidate's continuation. The next $H$ steps ($c^{f}_j$) are the auxiliary information for the forecast.}
+\label{fig:method}
+\end{figure}
+
+\subsection{Retrieval}
+The query is the anchor $Q_t=y_{t-M-L+1:t-M}$ of length $L$. A candidate is identified by the end index $j$ of its anchor $s_j=y_{j-L+1:j}$, and is eligible only if its continuation ends before the query starts, $j+M+H\le t-M-L$. Distances are Euclidean between z-normalized windows,
+\begin{equation}
+d(j)=\bigl\lVert z(Q_t)-z(s_j)\bigr\rVert_2 .
+\end{equation}
+Candidates are selected greedily by increasing $d(j)$, keeping at least $L/2$ steps between any two, until a pool of 20 is formed. The $k$ nearest ($k{=}10$) are used. Each continuation is aligned in level with the query by $\delta_j=\overline{Q_t}^{(4)}-\overline{s_j}^{(4)}$, the difference between the means of the last four points, giving
+\begin{equation}
+c^{v}_j=y_{j+1:j+M}+\delta_j,\qquad c^{f}_j=y_{j+M+1:j+M+H}+\delta_j .
+\end{equation}
+
+\subsection{Individual validation}
+Let $\hat y^{\mathrm{trunc}}_{t}$ be the forecast of a model that sees only data after the change point $\tau$. The reference for validation is the forecast of this same model issued at $t-M$ for the interval $V_t$, whose error is $e_{\mathrm{ref}}=\mathrm{MAE}(\hat y^{\mathrm{trunc}}_{t-M,1:M},V_t)$. Each candidate is scored by $e_j=\mathrm{MAE}(c^{v}_j,V_t)$ and approved if $e_j\le\gamma\,e_{\mathrm{ref}}$ ($\gamma{=}1$). With $\mathcal A_t$ the approved set, the proposed forecast is
+\begin{equation}
+\hat y^{\mathrm{filter}}_t=\begin{cases}
+(1-\alpha)\,\hat y^{\mathrm{trunc}}_t+\alpha\,\dfrac{1}{|\mathcal A_t|}\sum_{j\in\mathcal A_t}c^{f}_j & \mathcal A_t\neq\varnothing\\[4pt]
+\hat y^{\mathrm{trunc}}_t & \mathcal A_t=\varnothing
+\end{cases}
+\end{equation}
+with $\alpha=0.5$. Everything above uses only $y_{1:t}$, so no future information enters the forecast. The anchor is placed before $V_t$ precisely so that $V_t$ can serve as held-out evidence about each candidate's continuation.
+
+\subsection{Compared strategies}
+\begin{enumerate}
+\item \textbf{Full history:} the model uses all data up to $t$, including data before $\tau$.
+\item \textbf{Truncated history:} the model uses only data after $\tau$.
+\item \textbf{Conventional retrieval:} the same candidates and combination as above, with all $k$ continuations averaged and no validation.
+\item \textbf{Aggregate calibration:} as in 3, but with a single weight $\hat\alpha$ for the whole set, chosen from $\alpha\in\{0,0.1,\dots,1\}$ to minimize the error on $V_t$ of $(1-\alpha)\,\hat y^{\mathrm{trunc}}_{t-M,1:M}+\alpha\,\overline{c^{v}}$. It contrasts collective with individual evaluation. It is our own simple baseline, not SARAF.
+\item \textbf{Individual filtering:} the rule of Eq.~(3).
+\end{enumerate}
+Strategies 3 to 5 share the same query, candidates and combination, so they differ only in how candidates are accepted. We also report an extra baseline, \emph{recent-query retrieval}, whose query ends at $t$ and whose continuation has $H$ steps, because the lag $M$ in the anchor withholds the latest observations from conventional retrieval.
+
+\section{Experimental Protocol}
+
+\subsection{Forecasters}
+Chronos-Bolt-small \cite{chronosbolt} is used zero-shot (median forecast, context capped at 512 points). DLinear \cite{zeng2023dlinear} uses a moving-average decomposition (kernel 25), two linear layers, per-window z-normalization, and 500 Adam steps (learning rate $3\times10^{-3}$, batch 128, MSE). LightGBM \cite{ke2017lightgbm} is a single global direct multi-horizon model with the normalized lags and the horizon step as features (200 trees, learning rate 0.05, 31 leaves). Both trained models use input length $L_{\text{in}}=48$ on synthetic data, $96$ on Traffic and $60$ on Exchange Rate, normalizing both inputs and targets by each input window's mean and standard deviation (floored at $0.05$ of the training series standard deviation). Together they cover a zero-shot foundation model, a linear network and a non-linear tree ensemble. DLinear and LightGBM are trained once per episode on data up to a training boundary $t_0=\tau+W-1$: on $y_{1:t_0}$ for ``full'' and on $y_{\tau:t_0}$ for ``truncated''. For Chronos, the context is the last 512 points of $y_{1:t}$ or of $y_{\tau:t}$.
+
+\subsection{Data and scenarios}
+Every experimental unit is an \emph{episode}: a series with a known or detected change point $\tau$.
+
+\emph{Synthetic suite.} Series are generated in Python with fixed seeds and Gaussian noise ($\sigma=0.4$, level 30, seasonal amplitude 3, period 24), 20 seeds per scenario: (i) \emph{permanent break}: a lasting change of level ($\pm8$), trend ($\pm0.025$ per step) or frequency (period 24 to 16 or 40), rotated across seeds; (ii) \emph{recurrent regime}: alternation between two periodic patterns (periods 24 and 36) in blocks of 160--280 steps, with a switch back to an already seen regime at $\tau$ and continued alternation afterwards; (iii) \emph{deceptive similarity}: blocks of 96 steps with a shared 48-step prefix and a 48-step continuation that is either compatible or divergent (two divergent templates, 70\% of the history), while all blocks after $\tau$ are compatible; (iv) a negative control, \emph{deceptive with late divergence}, in which compatible and divergent continuations coincide during the first $M$ steps and diverge only afterwards, so the validation interval carries no information. Pre-change history comprises $1{,}000$ generated steps in the permanent and recurrent scenarios and $1{,}152$ steps (12 blocks of 96) in the deceptive scenarios. The generator stores the regime of every time step; a candidate is \emph{compatible} if the majority regime of its continuation equals that of the target window. Fig.~\ref{fig:examples} illustrates the four synthetic scenarios.
+
+\emph{Real data.} Traffic (hourly road occupancy of 862 freeway sensors \cite{lai2018lstnet}) and Exchange Rate (daily rates of eight countries \cite{lai2018lstnet}) were downloaded from the Time-Series-Library repository \cite{wu2023timesnet}. For Traffic we take eight sensors stratified by mean occupancy. For each series, three change points are detected automatically with a two-window scan statistic, the absolute difference of window means divided by the pooled standard deviation, computed on daily means with 7-day windows for Traffic (minimum separation 30 days) and on the daily series with 60-day windows for Exchange Rate (minimum separation 300 days). This yields 24 episodes per real dataset and 128 episodes overall. Pre-change history is capped at $2{,}160$ steps on Traffic and $1{,}500$ steps on Exchange Rate.
+
+\subsection{Rolling-origin evaluation and metrics}
+Horizons and windows are $H=M=24$, $L=48$ for synthetic data and Traffic, and $H=M=20$, $L=60$ for Exchange Rate. The training span after the change is $W=240$ (synthetic), 336 (Traffic) and 300 (Exchange) points. Each episode has eight origins, the first at $t_0+M$, so that the reference forecast at $t-M\ge t_0$ is always out of sample. Origins are spaced by $H$, except in the deceptive scenarios, where they are spaced by the block length (96) and aligned to the end of the first $M$ steps of each continuation. Errors are reported as MAE and RMSE normalized by the standard deviation of the series up to $t_0$ (NMAE, NRMSE), and as sMAPE (\%). Episode-level scores average the eight origins.
+
+\subsection{Statistical analysis}
+Relative changes are means of per-episode relative differences. Strategies are compared pairwise with two-sided Wilcoxon signed-rank tests \cite{wilcoxon1945} over episodes \cite{demsar2006}, with Holm adjustment \cite{holm1979} applied within each comparison across the six scenarios. Confidence intervals in Fig.~\ref{fig:bars} are 95\% bootstrap intervals over episodes. Hyperparameters ($k{=}10$, $\alpha{=}0.5$, $\gamma{=}1$) were fixed in advance and not tuned on the results. The full pipeline is a single notebook with fixed seeds; on a CPU runtime it took 69~s for Chronos, 119~s for DLinear and 361~s for LightGBM. Data come from the public Time-Series-Library files.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{fig_examples}
+\caption{Examples of the synthetic scenarios. Dashed red line: change point $\tau$; dotted gray line: training boundary $t_0$; black ticks: forecast origins.}
+\label{fig:examples}
+\end{figure*}
+
+\input{tab_nmae}
+
+\section{Results}
+
+\subsection{Overall comparison}
+Table~\ref{tab:nmae} gives the mean NMAE and Fig.~\ref{fig:bars} the relative change with respect to the truncated baseline. The best of the five main strategies changes with the scenario: individual filtering is best for permanent breaks and deceptive similarity, aggregate calibration for Traffic, full history for recurrent regimes and Exchange Rate, and truncation in the late-divergence control. The best-of-five choice per row agrees between NMAE and sMAPE in 24 of 24 rows and between NMAE and NRMSE in 23 of 24. There is no single winner; the pattern is the answer to the research question.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_relative_nmae}
+\caption{Relative change in NMAE with respect to truncated history (\%, negative is better), by forecaster and scenario, with 95\% bootstrap intervals over episodes.}
+\label{fig:bars}
+\end{figure*}
+
+\input{tab_tests}
+
+\subsection{When does conventional retrieval hurt?}
+Table~\ref{tab:tests} shows that similarity-only retrieval is significantly worse than truncation after permanent breaks ($+19.6\%$, adjusted $p=.015$) and in the late-divergence control ($+29.4\%$, $p=.011$). In the deceptive scenario it is worse on average ($+33.3\%$, not significant) but unevenly: $+110.2\%$ for Chronos, $+77.1\%$ for LightGBM and $-0.1\%$ for DLinear. On Exchange Rate it is worse for every forecaster ($+90.0\%$, $+57.2\%$, $+57.5\%$), although the pooled test is not significant after adjustment ($p=.091$) because its effect varies across episodes (it is worse in 71\% of them). It helps only where history is genuinely informative: for recurrent regimes ($-30.3\%$) and on Traffic ($-7.3\%$). The damage is also temporal. After permanent breaks, the NMAE of conventional retrieval is about 0.20 against 0.13 for truncation at the first origin, and about 0.13 against 0.12 at the eighth (Fig.~\ref{fig:time}), consistent with the database holding few post-change segments right after the shift and more of them as time passes.
+
+\subsection{Does individual filtering repair it?}
+Individual filtering lowered the error of conventional retrieval in all six settings, from $-3.9\%$ (recurrent) to $-35.5\%$ (deceptive), each with adjusted $p<0.05$ (Table~\ref{tab:tests}). Its behavior with respect to truncation, the safe fallback, is more nuanced.
+
+\emph{Deceptive similarity.} This is where the mechanism works as intended. The validation error ratio ranks generator-compatible candidates almost perfectly (AUC 0.99; 1.00 for Chronos, 0.99 for DLinear and 0.97 for LightGBM, Table~\ref{tab:diag}). On average across forecasters, 94\% of approved candidates are compatible against a base rate of 52\%, and the filter improves on truncation by 27.8\% ($p<.001$, better in 95\% of episodes), on aggregate calibration by 24.4\% and on full history by 44.0\%. The gain persists at every origin (Fig.~\ref{fig:time}).
+
+\emph{Late-divergence control.} When divergence occurs only after $V_t$, the AUC for compatibility drops to 0.51, that is, chance. The filter is then still better than conventional retrieval ($-6.7\%$), partly because of its fallback to truncation in 26\% of the origins, but it is $18.6\%$ worse than truncation (adjusted $p=.089$). This confirms that the rule can only reject what is visible in the validation interval.
+
+\emph{Permanent breaks.} The filter is the best strategy on average (NMAE 0.116 against 0.132 for truncation), but its advantage over truncation is not significant after adjustment ($-6.9\%$, $p=.089$). It is conservative: it approves 14\% of the candidates and falls back to truncation in 52\% of the origins. Approved candidates are almost always compatible (compatibility precision 0.96) but few compatible ones are kept (compatibility recall 0.19).
+
+\emph{Recurrent regimes.} All retrieval variants beat truncation, whose training span sees few regimes (NMAE 0.96, and 1.34 for DLinear). The filter improves on truncation by 33.1\% and on conventional retrieval by 3.9\%, but it is worse than aggregate calibration ($+43.2\%$) and than full history ($+71.8\%$). Full history already contains both regimes, so the models themselves learn them. The filter approves 79\% of the candidates, which is consistent with most of them being useful here (base rate 0.68), and therefore behaves much like conventional retrieval. Calibration can lean on retrieval more strongly where it pays.
+
+\emph{Traffic.} The filter improves on truncation by 15.8\% ($p<.001$, better in 96\% of episodes) and on conventional retrieval by 7.3\%, and is slightly, not significantly, worse than aggregate calibration ($+5.8\%$, $p=.068$). The benefit is concentrated in the trained forecasters ($-25.1\%$ for DLinear, $-14.8\%$ for LightGBM), whose truncated training span is short. For Chronos, whose truncated forecast is already strong, every retrieval variant is worse than truncation ($+33.1\%$ conventional, $+4.6\%$ calibrated, $+6.5\%$ filtered).
+
+\emph{Exchange Rate.} Filtering does not help: it is $7.4\%$ worse than truncation (not significant, $p=.218$) and $18.4\%$ worse than full history, which has the lowest mean NMAE overall (0.143) and for DLinear and LightGBM, whereas for Chronos truncation is marginally better (0.139 vs.\ 0.141) (Table~\ref{tab:nmae}). For DLinear, full history achieves lower mean NMAE than truncation (0.138 vs.\ 0.159) while the mean per-episode relative change in Fig.~\ref{fig:bars} is $+18.5\%$, reflecting heterogeneity across episodes. Filtering still reduces the damage of conventional retrieval by 11.8\%. The validation error ranks useful candidates only weakly here (AUC 0.63), and only 21\% of the candidates are useful at all, so approved sets remain contaminated (precision 0.28).
+
+\subsection{Behavior after the change}
+Fig.~\ref{fig:time} shows the error by origin index. The ordering of the strategies is largely stable across origins in the synthetic scenarios, whereas curves cross more frequently on Traffic and Exchange Rate (with full history remaining lowest on Exchange Rate). The main time effects are the shrinking penalty of conventional retrieval after permanent breaks and, for Traffic, a common error peak at the seventh origin that affects all strategies, with retrieval-based ones below truncation at the earlier origins.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_error_over_time}
+\caption{NMAE by origin index after the change, averaged over episodes and forecasters.}
+\label{fig:time}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.72\textwidth]{fig_sensitivity}
+\caption{Sensitivity of individual filtering: relative change in NMAE with respect to truncation (\%, mean over forecasters) as a function of the approval tolerance $\gamma$ and the mixing weight $\alpha$ ($k=10$). Red indicates improvement over truncation (negative values) and blue indicates degradation (positive values); each panel uses its own symmetric color scale.}
+\label{fig:sens}
+\end{figure*}
+
+\subsection{Diagnostics and sensitivity}
+Table~\ref{tab:diag} summarizes how the validation rule behaves. On real data the validation error is a moderate signal for usefulness (AUC 0.72 on Traffic, 0.63 on Exchange Rate), clearly weaker than on the deceptive synthetic series. Fig.~\ref{fig:sens} varies $\gamma$ and $\alpha$. A small tolerance and a small weight ($\alpha{=}0.25,\gamma{=}0.5$) keep the change at most $+1.1\%$ in all six scenarios, while a large weight combined with a large tolerance is what drives the late-divergence control to $+107.7\%$ and Exchange Rate to $+39.0\%$ (both at $\alpha=0.75,\gamma=2$). Where retrieval is truly useful, a heavier weight helps: for recurrent regimes the change reaches $-45.9\%$ at $\alpha=0.75,\gamma=0.5$. Varying the number of candidates $k\in\{3,5,10,20\}$ never made filtering worse than conventional retrieval in any scenario; for instance on Exchange Rate the filtered change ranges from $+16.8\%$ to $+5.7\%$, against $+68.2\%$ to $+187.9\%$ for conventional retrieval.
+
+\input{tab_diag}
+
+\subsection{Limitations}
+The results should be read with the following caveats. (i) The synthetic scenarios determine the outcome to a large degree; in the deceptive case divergence is deliberately visible early in the continuation, and the control shows what happens when it is not. (ii) Change points in real data are detected by a statistic and may not coincide with true distribution shifts; episodes from the same series are not independent, although the tests treat them as such. (iii) The filter's gains over conventional retrieval partly come from falling back to truncation, which is itself a poor choice when the truncated model is weak (recurrent regimes). (iv) Conventional retrieval uses a query lagged by $M$ steps. The extra recent-query baseline is more competitive on Exchange Rate (NMAE 0.152 against 0.176 for the filter) and on recurrent regimes (0.581 against 0.625), but it is clearly worse than the filter on deceptive similarity (0.302 against 0.247) and permanent breaks (0.157 against 0.116). (v) We evaluate a single zero-shot model of one size (Chronos-Bolt-small), single training runs for DLinear and LightGBM, and untuned hyperparameters, so absolute rankings among forecasters should not be over-interpreted. Because Chronos caps context at 512 points, full and truncated contexts coincide in five of the eight origins of the deceptive scenarios and in the last origin of Traffic. Moreover, fixing $\alpha=0.5$ limits gains when most history remains valid.
+
+\section{Conclusions}
+
+We asked when reusing historical patterns helps or hurts after a distribution shift and whether validating each retrieved continuation individually makes retrieval more reliable. Reuse by similarity alone is not safe. It lowered error when regimes recur (about 30\% for recurrent regimes) and, for trained models, on Traffic, but it raised error after permanent breaks, on Exchange Rate and in deceptive settings, by as much as 120\% for a single forecaster and scenario.
+
+The hypothesis is partly supported. Validating continuations individually against a recent observed interval lowered the error of conventional retrieval in every scenario, and in the deceptive scenario, where the divergence is visible in that interval, it identified compatible candidates almost perfectly and beat truncation, aggregate calibration and full history. The rule does not preserve all the benefits of retrieval: when regimes recur, aggregate calibration and full history were better, and on Exchange Rate the filter was not better than truncation. The negative control shows that the rule cannot reject what the validation interval does not reveal.
+
+Practically, the results suggest using individual validation as a safeguard when a retrieval step is already in place and the risk of divergent continuations is high, preferring full history or calibrated blending when regimes are known to recur, and avoiding retrieval where the future is weakly related to past similarity, as in Exchange Rate. Future work includes a hybrid rule that filters candidates individually before calibrating $\alpha$ on the approved set, distance-weighted or diversity-aware aggregation as in SARAF, tuning $\gamma$ and $\alpha$ on a held-out period, more forecasters and larger foundation models, multivariate series, and episodes with ground-truth shifts in real data.
+
+\begin{thebibliography}{99}
+\bibitem{zeng2023dlinear} A. Zeng, M. Chen, L. Zhang, and Q. Xu, ``Are transformers effective for time series forecasting?'' in \emph{Proc. AAAI}, 2023, pp. 11121--11128.
+\bibitem{ke2017lightgbm} G. Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Advances in Neural Information Processing Systems}, vol. 30, 2017.
+\bibitem{ansari2024chronos} A. F. Ansari \emph{et al.}, ``Chronos: Learning the language of time series,'' \emph{Transactions on Machine Learning Research}, 2024.
+\bibitem{das2024timesfm} A. Das, W. Kong, R. Sen, and Y. Zhou, ``A decoder-only foundation model for time-series forecasting,'' in \emph{Proc. ICML}, 2024.
+\bibitem{woo2024moirai} G. Woo \emph{et al.}, ``Unified training of universal time series forecasting transformers,'' in \emph{Proc. ICML}, 2024.
+\bibitem{gama2014drift} J. Gama, I. \v{Z}liobait\.{e}, A. Bifet, M. Pechenizkiy, and A. Bouchachia, ``A survey on concept drift adaptation,'' \emph{ACM Comput. Surv.}, vol. 46, no. 4, pp. 1--37, 2014.
+\bibitem{kim2022revin} T. Kim \emph{et al.}, ``Reversible instance normalization for accurate time-series forecasting against distribution shift,'' in \emph{Proc. ICLR}, 2022.
+\bibitem{lorenz1969analogues} E. N. Lorenz, ``Atmospheric predictability as revealed by naturally occurring analogues,'' \emph{J. Atmos. Sci.}, vol. 26, no. 4, pp. 636--646, 1969.
+\bibitem{han2025raft} S. Han, S. Lee, M. Cha, S. \"O. Arik, and J. Yoon, ``Retrieval augmented time series forecasting,'' in \emph{Proc. ICML}, 2025, arXiv:2505.04163.
+\bibitem{tire2024raf} K. Tire, E. O. Taga, M. E. Ildiz, and S. Oymak, ``Retrieval augmented time series forecasting,'' in \emph{Proc. AISTATS}, PMLR, vol. 300, 2026, pp. 4294--4302.
+\bibitem{ning2025tsrag} K. Ning \emph{et al.}, ``TS-RAG: Retrieval-augmented generation based time series foundation models are stronger zero-shot forecaster,'' in \emph{Advances in Neural Information Processing Systems}, 2025, arXiv:2503.07649.
+\bibitem{zhou2026saraf} S. Zhou \emph{et al.}, ``Stationarity-aware retrieval-augmented time series forecasting,'' in \emph{Proc. ACM SIGKDD}, 2026, arXiv:2606.04135.
+\bibitem{chronosbolt} Amazon Science, ``Chronos-Bolt (small),'' Hugging Face model card, 2024. [Online]. Available: \url{https://huggingface.co/amazon/chronos-bolt-small}
+\bibitem{ansari2025chronos2} A. F. Ansari \emph{et al.}, ``Chronos-2: From univariate to universal forecasting,'' arXiv:2510.15821, 2025.
+\bibitem{liu2022nonstationary} Y. Liu, H. Wu, J. Wang, and M. Long, ``Non-stationary Transformers: Exploring the stationarity in time series forecasting,'' in \emph{Advances in Neural Information Processing Systems}, 2022.
+\bibitem{lai2018lstnet} G. Lai, W.-C. Chang, Y. Yang, and H. Liu, ``Modeling long- and short-term temporal patterns with deep neural networks,'' in \emph{Proc. ACM SIGIR}, 2018, pp. 95--104.
+\bibitem{wu2023timesnet} H. Wu, T. Hu, Y. Liu, H. Zhou, J. Wang, and M. Long, ``TimesNet: Temporal 2D-variation modeling for general time series analysis,'' in \emph{Proc. ICLR}, 2023.
+\bibitem{wilcoxon1945} F. Wilcoxon, ``Individual comparisons by ranking methods,'' \emph{Biometrics Bulletin}, vol. 1, no. 6, pp. 80--83, 1945.
+\bibitem{demsar2006} J. Dem\v{s}ar, ``Statistical comparisons of classifiers over multiple data sets,'' \emph{J. Mach. Learn. Res.}, vol. 7, pp. 1--30, 2006.
+\bibitem{holm1979} S. Holm, ``A simple sequentially rejective multiple test procedure,'' \emph{Scand. J. Statist.}, vol. 6, no. 2, pp. 65--70, 1979.
+\end{thebibliography}
+
+\end{document}

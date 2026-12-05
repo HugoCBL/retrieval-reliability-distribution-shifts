@@ -1,0 +1,19 @@
+\begin{table*}[t]
+\centering
+\caption{Paired comparisons over episodes (all forecasters pooled). Each cell gives the mean relative change (\%) in NMAE of the first strategy with respect to the second (negative favors the first) and, in parentheses, the Holm-adjusted $p$-value of a two-sided Wilcoxon signed-rank test. Bold: adjusted $p<0.05$.}
+\label{tab:tests}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Scenario & $n$ & Filter vs.\ Conv. & Filter vs.\ Trunc. & Filter vs.\ Calib. & Filter vs.\ Full & Conv.\ vs.\ Trunc. \\
+\midrule
+Perm.\ break & 20 & \textbf{$-$16.8 (.021)} & $-$6.9 (.089) & $-$6.6 (.312) & \textbf{$-$23.3 ($<$.001)} & \textbf{$+$19.6 (.015)} \\
+Recurrent & 20 & \textbf{$-$3.9 (.008)} & \textbf{$-$33.1 ($<$.001)} & \textbf{$+$43.2 ($<$.001)} & \textbf{$+$71.8 ($<$.001)} & \textbf{$-$30.3 ($<$.001)} \\
+Deceptive & 20 & \textbf{$-$35.5 ($<$.001)} & \textbf{$-$27.8 ($<$.001)} & \textbf{$-$24.4 ($<$.001)} & \textbf{$-$44.0 ($<$.001)} & $+$33.3 (.261) \\
+Deceptive (late) & 20 & \textbf{$-$6.7 (.024)} & $+$18.6 (.089) & \textbf{$-$20.3 ($<$.001)} & \textbf{$-$34.9 ($<$.001)} & \textbf{$+$29.4 (.011)} \\
+Traffic & 24 & \textbf{$-$7.3 (.003)} & \textbf{$-$15.8 ($<$.001)} & $+$5.8 (.068) & \textbf{$-$6.9 (.010)} & \textbf{$-$7.3 (.003)} \\
+Exchange & 24 & \textbf{$-$11.8 (.013)} & $+$7.4 (.218) & \textbf{$-$12.4 ($<$.001)} & \textbf{$+$18.4 ($<$.001)} & $+$63.3 (.091) \\
+\bottomrule
+\end{tabular}
+\end{table*}
